@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+<!-- 讓網頁在手機上依螢幕寬度正常顯示 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>防曬導航與補水站</title>
+<style>
+    /* 整個網頁的字體、背景、寬度 */
+    body {
+      font-family: "Microsoft JhengHei", sans-serif; /* 微軟正黑體 */
+      background: #f4f7fb;
+      color: #222;
+      margin: 0;
+    }
+
+    /* 最上面的標題列 */
+    header {
+      background: #1e4fa3;
+      color: white;
+      padding: 20px 24px;
+    }
+    header h1 { margin: 0 0 6px 0; }
+    header p { margin: 0; }
+
+    /* 內容區：置中，最多 800px 寬 */
+    main {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+
+    /* 每一區（比較路線、中暑風險）做成白色卡片 */
+    section {
+      background: white;
+      border-radius: 12px;
+      padding: 16px;
+      margin: 16px 0;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    section h2 { margin-top: 0; color: #1e4fa3; }
+
+    /* 下拉選單與拉桿 */
+    select { padding: 6px; font-size: 16px; max-width: 100%; }
+    input[type="range"] { width: 60%; }
+
+    /* 按鈕 */
+    button {
+      background: #1e4fa3;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    button:hover { background: #163b7a; } /* 滑鼠移上去變深色 */
+
+    /* 頁尾 */
+    footer {
+      text-align: center;
+      color: #666;
+      padding: 16px;
+      font-size: 14px;
+    }
+  /* 起點、終點每一行的間距 */
+    .field { margin: 8px 0; } 
+</style>
+</head>
+<body>
+  <!-- 標題列 -->
+  <header>
+    <h1>防曬導航與補水站</h1>
+    <p>比較最短與最涼爽路線，順手找到補水與遮蔭休息點。</p>
+  </header>
+
+  <!-- 內容區 -->
+  <main>
+
+  <!-- 第一張卡片：比較路線 -->
+  <section>
+  <h2>01 比較路線</h2>
+  <div class="field">
+    <label>起點：</label>
+    <select id="start"></select>
+  </div>
+  <div class="field">
+    <label>終點：</label>
+    <select id="end"></select>
+  </div>
+  <br><br>
+  <button onclick="compareRoute()">比較路線</button>
+
+  <!-- 結果顯示區 -->
+  <div id="result"></div>
+  </section>
+
+  <!-- 第二張卡片：中暑風險提醒 -->
+  <section>
+  <h2>02 中暑風險提醒</h2>
+  <!-- 拉桿：min 最小值、max 最大值、value 預設值；拖動時執行 updateRisk -->
+  <label>氣溫：</label>
+  <input type="range" id="temp" min="20" max="40" value="26" oninput="updateRisk()">
+  <span id="tempText">26°C</span>
+  <br><br>
+
+  <!-- 三個快速按鈕，展示時很好用 -->
+  <button onclick="setTemp(28)">28°C 微熱</button>
+  <button onclick="setTemp(34)">34°C 炎熱</button>
+  <button onclick="setTemp(38)">38°C 極熱</button>
+
+  <!-- 風險提醒顯示區 -->
+  <div id="risk"></div>
+<div id="risk"></div>
+  </section>
+
+  </main>
+
+  <footer>期末 Demo｜路線與遮蔭資料為估計值，僅供參考</footer>
+  <script>
+    // ===== 資料區：以後要改資料，只改這裡 =====
+
+    // 地點。store 代表有 7-11，可以補水
+    var nodes = {
+      W:  { name: "W棟 磅礡館（大門旁）", store: "7-11 南台門市" },
+      L:  { name: "L棟 行政大樓" },
+      E:  { name: "E棟 修齊大樓（圖書館）" },
+      S:  { name: "S棟 綜合實習館", store: "7-11 文炳門市" },
+      P:  { name: "在水一方" },
+      H6: { name: "H6 六宿（後門旁）", store: "7-11 信雄門市" },
+      H1: { name: "H1 一宿" },
+      T:  { name: "T棟 教學研究大樓" }
+    };
+
+    // 路段。a、b 是兩端地點，dist 是公尺，shade 是遮蔭百分比
+    var edges = [
+      { a: "W",  b: "L",  dist: 300, shade: 30 },
+      { a: "W",  b: "P",  dist: 230, shade: 20 },
+      { a: "L",  b: "E",  dist: 100, shade: 50 },
+      { a: "L",  b: "S",  dist: 220, shade: 65 },
+      { a: "S",  b: "E",  dist: 160, shade: 60 },
+      { a: "E",  b: "P",  dist: 90,  shade: 40 },
+      { a: "E",  b: "H6", dist: 230, shade: 55 },
+      { a: "H1", b: "T",  dist: 360, shade: 25 },
+      { a: "H6", b: "T",  dist: 440, shade: 30 },
+      { a: "W",  b: "T",  dist: 95,  shade: 25 }
+    ];
+
+    // ===== 把地點放進兩個下拉選單 =====
+    function fillSelect(selectId) {
+      var select = document.getElementById(selectId);
+      for (var id in nodes) {
+        // 建立一個選項：顯示名稱是 name，實際值是代號 id
+        var option = document.createElement("option");
+        option.value = id;
+        option.text = nodes[id].name;
+        select.appendChild(option);
+      }
+    }
+    fillSelect("start");
+    fillSelect("end");
+    // 預設選 W棟 → S棟（這組最看得出兩種路線的差別）
+    document.getElementById("start").value = "W";
+    document.getElementById("end").value = "S";
+
+    // ===== 計算用的小工具 =====
+
+    // 找出連接 x 和 y 的那條路段
+    function findEdge(x, y) {
+      for (var i = 0; i < edges.length; i++) {
+        var e = edges[i];
+        if ((e.a === x && e.b === y) || (e.a === y && e.b === x)) {
+          return e;
+        }
+      }
+    }
+
+    // 一條路段的「成本」：最短路線看距離，最涼爽路線看曬到太陽的距離
+    function cost(e, mode) {
+      if (mode === "short") {
+        return e.dist;
+      }
+      return e.dist * (1 - e.shade / 100); // 曬到太陽的距離 = 距離 × (1 − 遮蔭比例)
+    }
+
+    // 找路（Dijkstra 演算法）：找出成本加起來最小的路線
+    function findRoute(start, end, mode) {
+      var best = {};  // 從起點走到每個地點，目前最小的成本
+      var prev = {};  // 記錄每個地點是從哪裡走過來的
+      var done = {};  // 已經處理完的地點
+      for (var id in nodes) {
+        best[id] = Infinity;
+      }
+      best[start] = 0;
+
+      while (true) {
+        // 從還沒處理的地點中，挑成本最小的
+        var cur = null;
+        for (var id in nodes) {
+          if (!done[id] && best[id] < Infinity && (cur === null || best[id] < best[cur])) {
+            cur = id;
+          }
+        }
+        if (cur === null || cur === end) {
+          break;
+        }
+        done[cur] = true;
+
+        // 看看從 cur 出發，能不能用更小的成本走到隔壁的地點
+        edges.forEach(function (e) {
+          var other = null;
+          if (e.a === cur) { other = e.b; }
+          if (e.b === cur) { other = e.a; }
+          if (other === null) { return; }
+          var c = best[cur] + cost(e, mode);
+          if (c < best[other]) {
+            best[other] = c;
+            prev[other] = cur;
+          }
+        });
+      }
+
+      if (best[end] === Infinity) {
+        return null; // 走不到
+      }
+
+      // 從終點倒著走回起點，組成路線
+      var path = [end];
+      while (path[0] !== start) {
+        path.unshift(prev[path[0]]);
+      }
+      return path;
+    }
+
+    // 把一條路線整理成：總距離、曬到太陽的距離、遮蔭比例、時間、補水點
+    function summarize(path) {
+      var dist = 0;
+      var exposed = 0;
+      for (var i = 0; i < path.length - 1; i++) {
+        var e = findEdge(path[i], path[i + 1]);
+        dist += e.dist;
+        exposed += e.dist * (1 - e.shade / 100);
+      }
+      var names = [];
+      var stores = [];
+      path.forEach(function (id) {
+        names.push(nodes[id].name);
+        if (nodes[id].store) {
+          stores.push(nodes[id].store);
+        }
+      });
+      return {
+        names: names.join(" → "),
+        dist: Math.round(dist),
+        exposed: Math.round(exposed),
+        shade: Math.round((1 - exposed / dist) * 100),
+        minutes: Math.ceil(dist / 80), // 假設每分鐘走 80 公尺
+        stores: stores.length > 0 ? stores.join("、") : "沿途沒有"
+      };
+    }
+
+    // 把一條路線畫成一個方塊的 HTML
+    function card(title, s) {
+      return '<div style="border:1px solid #999; padding:8px; margin:8px 0;">' +
+        "<h3>" + title + "：" + s.dist + " 公尺</h3>" +
+        "<p>約 " + s.minutes + " 分鐘｜遮蔭 " + s.shade + "%｜曬太陽 " + s.exposed + " 公尺</p>" +
+        "<p>路線：" + s.names + "</p>" +
+        "<p>沿途可補水：" + s.stores + "</p>" +
+        "</div>";
+    }
+
+    // ===== 按下按鈕時執行 =====
+    function compareRoute() {
+      var start = document.getElementById("start").value;
+      var end = document.getElementById("end").value;
+      var result = document.getElementById("result");
+
+      if (start === end) {
+        result.innerHTML = "起點和終點相同，請重新選擇。";
+        return;
+      }
+
+      var shortPath = findRoute(start, end, "short");
+      var coolPath = findRoute(start, end, "cool");
+
+      var html = card("最短路線", summarize(shortPath));
+      if (shortPath.join() === coolPath.join()) {
+        html += "<p>這組的最短路線同時也是最涼爽路線。</p>";
+      } else {
+        html += card("最涼爽路線", summarize(coolPath));
+      }
+      result.innerHTML = html;
+    }
+ // ===== 中暑風險提醒 =====
+
+    // 按快速按鈕時，把拉桿設成指定溫度
+    function setTemp(t) {
+      document.getElementById("temp").value = t;
+      updateRisk();
+    }
+
+    // 根據目前氣溫，更新風險提醒
+    function updateRisk() {
+      var t = Number(document.getElementById("temp").value); // 讀出拉桿的數字
+      document.getElementById("tempText").innerHTML = t + "°C";
+
+      var level;   // 風險等級
+      var advice;  // 建議
+      var color;   // 提醒框的顏色
+
+      // 依氣溫分成四級（門檻是我們自訂的範例）
+      if (t < 28) {
+        level = "低";
+        advice = "氣溫尚可，仍建議隨身帶水。";
+        color = "#2e7d32";
+      } else if (t < 33) {
+        level = "中";
+        advice = "戶外活動請多補充水分，盡量走有遮蔭的路。";
+        color = "#f9a825";
+      } else if (t < 36) {
+        level = "高";
+        advice = "建議選擇最涼爽路線，沿途到 7-11 補水，避免正午長時間待在戶外。";
+        color = "#ef6c00";
+      } else {
+        level = "極高";
+        advice = "請盡量減少戶外移動，必須外出請走最涼爽路線並隨時補水、休息。";
+        color = "#c62828";
+      }
+
+      document.getElementById("risk").innerHTML =
+        '<div style="border:2px solid ' + color + '; padding:8px; margin:8px 0;">' +
+        '<h3 style="color:' + color + ';">風險：' + level + '</h3>' +
+        "<p>" + advice + "</p>" +
+        "</div>";
+    }
+
+    // 網頁一打開就先顯示一次
+    updateRisk();
+ </script>
+</body>
+</html>
